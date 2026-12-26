@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lavie's Print Queue</title>
+<meta name="description" content="Friends and family 3D print requests. Add yours and see where it is in line.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🖨️</text></svg>">
+<style>
+:root{
+  --bg:#f6f4ef; --panel:#fff; --ink:#1c1b19; --muted:#6c6860; --line:#e4e0d6;
+  --accent:#e8572a; --accent-ink:#fff; --radius:14px;
+  --s-new:#8a8577; --s-queued:#2f6fde; --s-making_file:#9b51e0; --s-ready:#0f9d76; --s-printing:#e8572a; --s-done:#3d3a33; --s-on_hold:#b58900; --s-declined:#a33;
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#151412; --panel:#1f1e1b; --ink:#f1eee7; --muted:#a19c91; --line:#34322d; --s-done:#cfc9bc; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:inherit}
+.wrap{max-width:1500px;margin:0 auto;padding:20px 16px 60px}
+header{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;justify-content:space-between;margin-bottom:18px}
+h1{font-size:clamp(26px,4vw,38px);line-height:1.05;margin:0;letter-spacing:-.02em}
+.sub{color:var(--muted);margin:6px 0 0;max-width:560px}
+.btn{border:0;border-radius:999px;padding:11px 18px;font-weight:600;cursor:pointer;background:var(--accent);color:var(--accent-ink);white-space:nowrap}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn.small{padding:6px 11px;font-size:13px}
+.btn:disabled{opacity:.5;cursor:default}
+.toolbar{display:flex;gap:10px;align-items:center;margin-bottom:16px;flex-wrap:wrap}
+.search{flex:1;min-width:200px;max-width:360px;padding:10px 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel)}
+.stamp{color:var(--muted);font-size:13px}
+.adminbar{display:none;background:var(--ink);color:var(--bg);border-radius:var(--radius);padding:10px 14px;margin-bottom:14px;font-size:14px;align-items:center;gap:12px;flex-wrap:wrap}
+body.admin .adminbar{display:flex}
+.adminbar .btn{background:var(--bg);color:var(--ink)}
+
+.board{display:grid;grid-template-columns:repeat(6,minmax(205px,1fr));gap:12px;align-items:start;overflow-x:auto;padding-bottom:8px}
+@media (max-width:900px){ .board{grid-template-columns:1fr;overflow:visible} }
+.col{background:color-mix(in srgb,var(--panel) 55%,transparent);border:1px solid var(--line);border-radius:var(--radius);padding:10px;min-height:120px}
+.col h2{font-size:14px;margin:2px 4px 2px;display:flex;align-items:center;gap:8px;text-transform:uppercase;letter-spacing:.06em}
+.col h2 .dot{width:9px;height:9px;border-radius:50%}
+.col h2 .n{margin-left:auto;color:var(--muted);font-weight:500}
+.col .hint{color:var(--muted);font-size:12px;margin:0 4px 10px}
+.empty{color:var(--muted);font-size:13px;padding:14px 6px;text-align:center;border:1px dashed var(--line);border-radius:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px;cursor:pointer;display:grid;grid-template-columns:56px 1fr;gap:10px;position:relative}
+.card:hover{border-color:color-mix(in srgb,var(--ink) 30%,var(--line))}
+.thumb{width:56px;height:56px;border-radius:9px;background:var(--bg);object-fit:cover;display:flex;align-items:center;justify-content:center;font-size:24px;overflow:hidden}
+.thumb img{width:100%;height:100%;object-fit:cover}
+.card .t{font-weight:650;line-height:1.25;word-break:break-word}
+.card .meta{color:var(--muted);font-size:12.5px;margin-top:3px;line-height:1.4}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.chip{font-size:11px;padding:2px 7px;border-radius:999px;background:var(--bg);border:1px solid var(--line);color:var(--muted)}
+.chip.due{color:#b03a00;border-color:#f0c4ad}
+.pos{position:absolute;top:-7px;left:-7px;background:var(--s-queued);color:#fff;font-size:11px;font-weight:700;border-radius:999px;min-width:22px;height:22px;display:flex;align-items:center;justify-content:center;padding:0 6px}
+.pnote{font-size:12.5px;margin-top:6px;padding:6px 8px;border-radius:8px;background:color-mix(in srgb,var(--s-ready) 10%,transparent)}
+.ctrls{grid-column:1/-1;display:none;gap:6px;flex-wrap:wrap;align-items:center;border-top:1px dashed var(--line);padding-top:8px;margin-top:2px}
+body.admin .ctrls{display:flex}
+.ctrls select{padding:5px 6px;border-radius:8px;border:1px solid var(--line);background:var(--bg);font-size:13px}
+.ib{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:4px 8px;cursor:pointer;font-size:13px}
+.parked{margin-top:18px}
+.parked summary{cursor:pointer;color:var(--muted);font-size:14px}
+.parked .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;margin-top:10px}
+
+dialog{border:0;border-radius:18px;padding:0;background:var(--panel);color:var(--ink);width:min(620px,calc(100vw - 20px));max-height:calc(100vh - 30px)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.dlg{padding:20px}
+.dlg h3{margin:0 0 4px;font-size:22px}
+.dlg .x{position:absolute;top:12px;right:12px;border:0;background:var(--bg);border-radius:50%;width:32px;height:32px;cursor:pointer;font-size:16px}
+.f{display:grid;gap:12px;margin-top:14px}
+.f label{display:grid;gap:5px;font-size:13.5px;font-weight:600}
+.f label span{font-weight:400;color:var(--muted)}
+.f input,.f textarea,.f select{padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-weight:400;width:100%}
+.f textarea{min-height:70px;resize:vertical}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+.row,.row3{align-items:end}
+@media (max-width:520px){ .row,.row3{grid-template-columns:1fr} }
+.tip{font-size:12.5px;color:var(--muted);background:var(--bg);border-radius:10px;padding:9px 11px;line-height:1.45}
+.err{color:#c0392b;font-size:13.5px;min-height:1em}
+.files{font-size:12.5px;color:var(--muted)}
+.detail dl{display:grid;grid-template-columns:110px 1fr;gap:6px 12px;margin:14px 0 0;font-size:14px}
+.detail dt{color:var(--muted)}
+.detail dd{margin:0;word-break:break-word}
+.detail .hero{width:100%;max-height:260px;object-fit:cover;border-radius:12px;margin-top:12px;background:var(--bg)}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:11px 16px;border-radius:999px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+.toast.on{opacity:1}
+footer{margin-top:30px;color:var(--muted);font-size:13px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+footer button{background:none;border:0;color:var(--muted);cursor:pointer;text-decoration:underline}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>🖨️ Lavie's Print Queue</h1>
+      <p class="sub">Friends &amp; family 3D printing. Send a MakerWorld, Printables or Etsy link (or the file), then check back here to see where yours is in line.</p>
+    </div>
+    <button class="btn" id="newBtn">+ Request a print</button>
+  </header>
+
+  <div class="adminbar">
+    <strong>Admin mode</strong>
+    <span>Move cards, set the order of "Up next", add notes. Contact info is only shown to you.</span>
+    <span style="flex:1"></span>
+    <button class="btn small" id="logoutBtn">Exit admin</button>
+  </div>
+
+  <div class="toolbar">
+    <input class="search" id="q" type="search" placeholder="Find your requests (name or item)">
+    <span class="stamp" id="stamp"></span>
+  </div>
+
+  <div class="board" id="board"></div>
+  <details class="parked" id="parked"><summary>On hold / can't print (<span id="parkedN">0</span>)</summary><div class="grid" id="parkedGrid"></div></details>
+
+  <footer>
+    <span>Printed on a Bambu P1S with up to 4 colors. Max size about 25 × 25 × 25 cm.</span>
+    <button id="adminBtn">Lavie</button>
+  </footer>
+</div>
+
+<dialog id="reqDlg"><form class="dlg" id="reqForm" method="dialog" autocomplete="on">
+  <button class="x" type="button" data-close>✕</button>
+  <h3>Request a print</h3>
+  <div class="f">
+    <label>What is it? <input name="title" required maxlength="120" placeholder="e.g. Pikachu keychain, cable organizer"></label>
+    <div class="row">
+      <label>Your name <input name="requester" required maxlength="60" autocomplete="name"></label>
+      <label>Phone or email <span>(only Lavie sees this)</span><input name="contact" maxlength="120" autocomplete="email"></label>
+    </div>
+    <label>Link(s) <span>One per line: MakerWorld, Printables, Thingiverse, Etsy…</span>
+      <textarea name="links" placeholder="https://makerworld.com/en/models/…"></textarea></label>
+    <label>Or upload the file <span>STL, 3MF, STEP, ZIP or a photo. Up to 5 files, 50 MB each.</span>
+      <input name="files" type="file" multiple accept=".stl,.3mf,.step,.stp,.obj,.zip,image/*"></label>
+    <div class="tip">Found it on Etsy? If you bought a <b>digital file</b>, upload it above. If it's a physical item, just paste the link and Lavie will look for a printable version.</div>
+    <div class="row3">
+      <label>How many <input name="qty" type="number" min="1" max="100" value="1"></label>
+      <label>Size <span>(optional)</span><input name="size_note" maxlength="200" placeholder="e.g. 10 cm tall"></label>
+      <label>Needed by <span>(optional)</span><input name="needed_by" type="date"></label>
+    </div>
+    <label>Colors <span>(optional)</span><input name="colors" maxlength="200" placeholder="e.g. red & white, or 'like the photo'"></label>
+    <label>Anything else? <textarea name="notes" maxlength="1500" placeholder="What it's for, which variant, etc."></textarea></label>
+    <div class="err" id="reqErr"></div>
+    <button class="btn" id="reqSubmit" type="submit">Send request</button>
+  </div>
+</form></dialog>
+
+<dialog id="detDlg"><div class="dlg detail" id="det"></div></dialog>
+
+<dialog id="pinDlg"><form class="dlg" id="pinForm" method="dialog">
+  <button class="x" type="button" data-close>✕</button>
+  <h3>Admin</h3>
+  <div class="f">
+    <label>PIN <input name="pin" type="password" inputmode="numeric" autocomplete="current-password" required></label>
+    <div class="err" id="pinErr"></div>
+    <button class="btn" type="submit">Unlock</button>
+  </div>
+</form></dialog>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const SB_URL = "https://fjartygreecuxebjgpbs.supabase.co";
+const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZqYXJ0eWdyZWVjdXhlYmpncGJzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYxMjI1MzYsImV4cCI6MjA5MTY5ODUzNn0.5CRuG63qB_h6nbtB8FMsxcw6W4JOCP1Z4Zo76ko3bIE";
+const BUCKET = "print-uploads";
+const MOCK = /[?&]mock=1/.test(location.search) || false;
+
+const STATUSES = [
+  {k:"new",         label:"Requested",      hint:"Lavie will take a look", icon:"📨"},
+  {k:"queued",      label:"Up next",        hint:"In order: #1 prints first", icon:"📋"},
+  {k:"making_file", label:"Prepping file",  hint:"Sizing, colors, plate layout", icon:"🛠️"},
+  {k:"ready",       label:"Ready to print", hint:"File done, waiting for the printer", icon:"✅"},
+  {k:"printing",    label:"Printing",       hint:"On the printer now", icon:"🔥"},
+  {k:"done",        label:"Done",           hint:"Ready to pick up", icon:"🎉"},
+];
+const PARKED = [{k:"on_hold",label:"On hold"},{k:"declined",label:"Can't print"}];
+const ALL = [...STATUSES, ...PARKED];
+const LABEL = Object.fromEntries(ALL.map(s=>[s.k,s.label]));
+
+let items = [];
+let pin = localStorage.getItem("pq_pin") || "";
+let isAdmin = false;
+
+// ---------- helpers ----------
+const $ = s => document.querySelector(s);
+function el(tag, attrs={}, ...kids){
+  const n = document.createElement(tag);
+  for (const [k,v] of Object.entries(attrs)){
+    if (v==null || v===false) continue;
+    if (k==="class") n.className=v;
+    else if (k==="text") n.textContent=v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else n.setAttribute(k, v===true?"":v);
+  }
+  for (const c of kids.flat()) if (c!=null && c!==false) n.append(c.nodeType?c:document.createTextNode(String(c)));
+  return n;
+}
+function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove("on"),2600); }
+function safeUrl(u){ return typeof u==="string" && /^https:\/\//i.test(u) ? u : null; }
+function source(u){
+  try{ const h=new URL(u).hostname.replace(/^www\./,"");
+    if (h.includes("makerworld")) return "MakerWorld";
+    if (h.includes("printables")) return "Printables";
+    if (h.includes("thingiverse")) return "Thingiverse";
+    if (h.includes("etsy")) return "Etsy";
+    if (h.includes("thangs")) return "Thangs";
+    if (h.includes("cults3d")) return "Cults";
+    return h.split(".").slice(-2,-1)[0] || "Link";
+  }catch{ return "Link"; }
+}
+function fileUrl(path){ return `${SB_URL}/storage/v1/object/public/${BUCKET}/${path.split("/").map(encodeURIComponent).join("/")}`; }
+function fileName(path){ return path.split("/").pop().replace(/^[0-9a-f-]{8,}-/,""); }
+function isImg(path){ return /\.(png|jpe?g|webp|gif|heic)$/i.test(path); }
+function fmtDate(d){ if(!d) return ""; const x=new Date(d.length===10?d+"T12:00:00":d); return x.toLocaleDateString(undefined,{month:"short",day:"numeric"}); }
+function ago(d){ const s=(Date.now()-new Date(d))/1000; if(s<3600) return Math.max(1,Math.round(s/60))+"m ago"; if(s<86400) return Math.round(s/3600)+"h ago"; return Math.round(s/86400)+"d ago"; }
+function thumbFor(it){
+  if (safeUrl(it.image_url)) return it.image_url;
+  const img = (it.files||[]).find(isImg); return img ? fileUrl(img) : null;
+}
+
+// ---------- api ----------
+async function rpc(name, args={}){
+  if (MOCK) return mockRpc(name, args);
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/${name}`, {method:"POST",
+    headers:{apikey:SB_KEY, Authorization:`Bearer ${SB_KEY}`, "Content-Type":"application/json"},
+    body: JSON.stringify(args)});
+  const txt = await r.text(); let j=null; try{ j=txt?JSON.parse(txt):null; }catch{}
+  if (!r.ok) throw new Error((j && (j.message||j.hint)) || `Error ${r.status}`);
+  if (j && typeof j==="object" && !Array.isArray(j) && j.error) throw new Error(j.error);
+  return j;
+}
+async function upload(file){
+  const clean = file.name.normalize("NFKD").replace(/[^A-Za-z0-9._-]+/g,"_").slice(-80) || "file";
+  const path = `uploads/${crypto.randomUUID()}-${clean}`;
+  if (MOCK) return path;
+  const r = await fetch(`${SB_URL}/storage/v1/object/${BUCKET}/${path}`, {method:"POST",
+    headers:{apikey:SB_KEY, Authorization:`Bearer ${SB_KEY}`, "Content-Type": file.type || "application/octet-stream", "x-upsert":"false"},
+    body: file});
+  if (!r.ok){ let m=`Upload failed (${r.status})`; try{ m=(await r.json()).message||m; }catch{} throw new Error(m); }
+  return path;
+}
+
+// ---------- load ----------
+async function load(){
+  try{
+    if (pin){
+      try{ items = await rpc("print_admin_list", {p_pin:pin}); setAdmin(true); }
+      catch(e){
+        if (/wrong pin/i.test(e.message)){ pin=""; localStorage.removeItem("pq_pin"); }
+        else if (!/tries/i.test(e.message)) throw e;
+        setAdmin(false); items = await rpc("print_board"); toast(e.message);
+      }
+    } else items = await rpc("print_board");
+    $("#stamp").textContent = "Updated " + new Date().toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+    render();
+  }catch(e){ $("#stamp").textContent = "Couldn't load: " + e.message; }
+}
+function setAdmin(on){ isAdmin=on; document.body.classList.toggle("admin", on); }
+
+// ---------- render ----------
+function render(){
+  const q = $("#q").value.trim().toLowerCase();
+  const vis = items.filter(it => !q || (it.title+" "+it.requester).toLowerCase().includes(q));
+  const board = $("#board"); board.replaceChildren();
+  for (const s of STATUSES){
+    let list = vis.filter(i=>i.status===s.k);
+    if (s.k==="done") list = list.sort((a,b)=>new Date(b.done_at||b.updated_at)-new Date(a.done_at||a.updated_at));
+    if (s.k==="new") list = list.sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
+    const col = el("section",{class:"col"},
+      el("h2",{}, el("span",{class:"dot",style:`background:var(--s-${s.k})`}), s.label, el("span",{class:"n",text:list.length})),
+      el("p",{class:"hint",text:s.hint}));
+    if (!list.length) col.append(el("div",{class:"empty",text: s.k==="new" ? "No new requests" : "Nothing here"}));
+    // queue position uses the full (unfiltered) queue order
+    const queueOrder = items.filter(i=>i.status==="queued").map(i=>i.id);
+    list.forEach(it => col.append(card(it, s.k==="queued" ? queueOrder.indexOf(it.id)+1 : 0)));
+    board.append(col);
+  }
+  const parked = vis.filter(i=>i.status==="on_hold"||i.status==="declined");
+  $("#parkedN").textContent = parked.length;
+  $("#parked").style.display = parked.length ? "" : "none";
+  $("#parkedGrid").replaceChildren(...parked.map(it=>card(it,0)));
+}
+
+function card(it, pos){
+  const th = thumbFor(it);
+  const srcs = [...new Set((it.links||[]).map(source))];
+  if ((it.files||[]).some(f=>!isImg(f))) srcs.push("File");
+  const due = it.needed_by && !["done","declined"].includes(it.status);
+  const c = el("article",{class:"card", onclick:e=>{ if(!e.target.closest(".ctrls")) openDetail(it.id); }},
+    pos ? el("span",{class:"pos",text:"#"+pos}) : null,
+    el("div",{class:"thumb"}, th ? el("img",{src:th,alt:"",loading:"lazy",referrerpolicy:"no-referrer"}) : (ALL.find(s=>s.k===it.status)?.icon||"📦")),
+    el("div",{},
+      el("div",{class:"t",text:it.title}),
+      el("div",{class:"meta"}, `for ${it.requester}`, it.qty>1?` · ×${it.qty}`:"", it.est_hours?` · ~${it.est_hours}h print`:""),
+      el("div",{class:"chips"},
+        srcs.map(s=>el("span",{class:"chip",text:s})),
+        it.colors ? el("span",{class:"chip",text:"🎨 "+it.colors.slice(0,30)}) : null,
+        due ? el("span",{class:"chip due",text:"by "+fmtDate(it.needed_by)}) : null,
+        it.status==="parked" ? null : (["on_hold","declined"].includes(it.status) ? el("span",{class:"chip",text:LABEL[it.status]}) : null)),
+      it.public_note ? el("div",{class:"pnote",text:"💬 "+it.public_note}) : null),
+    isAdmin ? adminCtrls(it) : null);
+  return c;
+}
+
+function adminCtrls(it){
+  const sel = el("select",{onchange:e=>save(it.id,{status:e.target.value})}, ALL.map(s=>el("option",{value:s.k,selected:s.k===it.status,text:s.label})));
+  const box = el("div",{class:"ctrls"}, sel);
+  if (it.status==="new") box.append(el("button",{class:"ib",text:"→ Queue",onclick:()=>save(it.id,{status:"queued"})}));
+  if (it.status==="queued"){
+    box.append(
+      el("button",{class:"ib",title:"Move to top",text:"⤒",onclick:()=>move(it,"top")}),
+      el("button",{class:"ib",title:"Up",text:"↑",onclick:()=>move(it,-1)}),
+      el("button",{class:"ib",title:"Down",text:"↓",onclick:()=>move(it,1)}));
+  }
+  const nextMap = {queued:"making_file", making_file:"ready", ready:"printing", printing:"done"};
+  if (nextMap[it.status]) box.append(el("button",{class:"ib",text:"→ "+LABEL[nextMap[it.status]],onclick:()=>save(it.id,{status:nextMap[it.status]})}));
+  box.append(el("button",{class:"ib",title:"Copy a line to paste to Claude",text:"🤖",onclick:()=>copyForClaude(it)}));
+  return box;
+}
+
+async function move(it, dir){
+  const q = items.filter(i=>i.status==="queued");
+  const idx = q.findIndex(i=>i.id===it.id);
+  try{
+    if (dir==="top"){ if(idx===0) return; await save(it.id,{priority:(q[0].priority??1)-1}, true); }
+    else {
+      const j = idx+dir; if (j<0||j>=q.length) return;
+      const a=q[idx], b=q[j];
+      let pa=a.priority??idx+1, pb=b.priority??j+1; if (pa===pb) pb=pa+dir;
+      await rpc("print_admin_update",{p_pin:pin,p_id:a.id,p:{priority:pb}});
+      await rpc("print_admin_update",{p_pin:pin,p_id:b.id,p:{priority:pa}});
+    }
+    await load();
+  }catch(e){ toast(e.message); }
+}
+
+async function save(id, patch, quiet){
+  try{ await rpc("print_admin_update",{p_pin:pin,p_id:id,p:patch}); if(!quiet){ await load(); toast("Saved"); } }
+  catch(e){ toast(e.message); throw e; }
+}
+
+function copyForClaude(it){
+  const txt = `Print queue #${it.id}: make the print file for "${it.title}" (for ${it.requester}). Read it with select * from print_requests where id=${it.id}.`;
+  navigator.clipboard.writeText(txt).then(()=>toast("Copied: paste it to Claude"), ()=>toast(txt));
+}
+
+// ---------- detail ----------
+function openDetail(id){
+  const it = items.find(i=>i.id===id); if(!it) return;
+  const d = $("#det"); d.replaceChildren();
+  const th = thumbFor(it);
+  const rows = [
+    ["Status", LABEL[it.status] + (it.status==="queued" ? ` (#${items.filter(i=>i.status==="queued").findIndex(i=>i.id===id)+1} in line)` : "")],
+    ["For", it.requester],
+    isAdmin && it.contact ? ["Contact", it.contact] : null,
+    ["How many", String(it.qty)],
+    it.size_note ? ["Size", it.size_note] : null,
+    it.colors ? ["Colors", it.colors] : null,
+    it.needed_by ? ["Needed by", fmtDate(it.needed_by)] : null,
+    it.est_hours ? ["Print time", `about ${it.est_hours} h`] : null,
+    ["Requested", `${fmtDate(it.created_at)} (${ago(it.created_at)})`],
+  ].filter(Boolean);
+  d.append(
+    el("button",{class:"x",type:"button",text:"✕",onclick:()=>$("#detDlg").close()}),
+    el("h3",{text:it.title}),
+    th ? el("img",{class:"hero",src:th,alt:"",referrerpolicy:"no-referrer"}) : null,
+    it.public_note ? el("div",{class:"pnote",style:"margin-top:12px",text:"💬 "+it.public_note}) : null,
+    el("dl",{}, rows.flatMap(([k,v])=>[el("dt",{text:k}), el("dd",{text:v})]),
+      (it.links||[]).length ? [el("dt",{text:"Links"}), el("dd",{}, it.links.map(u=>{ const s=safeUrl(u); return el("div",{}, s?el("a",{href:s,target:"_blank",rel:"noopener noreferrer",text:source(u)+" ↗"}):u); }))] : [],
+      (it.files||[]).length ? [el("dt",{text:"Files"}), el("dd",{}, it.files.map(f=>el("div",{}, el("a",{href:fileUrl(f),target:"_blank",rel:"noopener",text:fileName(f)}))))] : [],
+      it.notes ? [el("dt",{text:"Notes"}), el("dd",{style:"white-space:pre-wrap",text:it.notes})] : []));
+  if (isAdmin){
+    const f = el("form",{class:"f",onsubmit:async e=>{ e.preventDefault(); const fd=new FormData(f);
+      try{ await save(it.id,{title:fd.get("title"),public_note:fd.get("public_note"),admin_note:fd.get("admin_note"),est_hours:fd.get("est_hours"),image_url:fd.get("image_url")}); $("#detDlg").close(); }catch{} }},
+      el("hr",{style:"border:0;border-top:1px solid var(--line);width:100%"}),
+      el("label",{},"Title", el("input",{name:"title",value:it.title,maxlength:120})),
+      el("label",{},"Note everyone sees ", el("span",{text:"(e.g. file ready, printing Saturday)"}), el("input",{name:"public_note",value:it.public_note||"",maxlength:500})),
+      el("label",{},"Private note", el("textarea",{name:"admin_note"}, it.admin_note||"")),
+      el("div",{class:"row"},
+        el("label",{},"Print hours", el("input",{name:"est_hours",type:"number",step:"0.1",min:"0",value:it.est_hours??""})),
+        el("label",{},"Picture URL", el("input",{name:"image_url",value:it.image_url||"",placeholder:"https://…"}))),
+      el("div",{style:"display:flex;gap:8px;flex-wrap:wrap"},
+        el("button",{class:"btn",type:"submit",text:"Save"}),
+        el("button",{class:"btn ghost",type:"button",text:"🤖 Copy for Claude",onclick:()=>copyForClaude(it)}),
+        el("span",{style:"flex:1"}),
+        delBtn(it)));
+    d.append(f);
+  }
+  $("#detDlg").showModal();
+}
+function delBtn(it){
+  const b = el("button",{class:"btn ghost",type:"button",text:"Remove",onclick:async ()=>{
+    if (b.dataset.armed!=="1"){ b.dataset.armed="1"; b.textContent="Tap again to remove"; return; }
+    try{ await rpc("print_admin_remove",{p_pin:pin,p_id:it.id}); $("#detDlg").close(); toast("Removed"); load(); }catch(e){ toast(e.message); }
+  }});
+  return b;
+}
+
+// ---------- request form ----------
+const form = $("#reqForm");
+$("#newBtn").onclick = ()=>{
+  form.requester.value = localStorage.getItem("pq_name")||"";
+  form.contact.value = localStorage.getItem("pq_contact")||"";
+  $("#reqErr").textContent=""; $("#reqDlg").showModal(); form.title.focus();
+};
+form.addEventListener("submit", async e=>{
+  e.preventDefault();
+  const err=$("#reqErr"), btn=$("#reqSubmit"); err.textContent="";
+  const fd = new FormData(form);
+  const links = String(fd.get("links")||"").split(/[\s,]+/).map(s=>s.trim()).filter(Boolean).map(s=>/^https?:\/\//i.test(s)?s:"https://"+s);
+  const files = [...form.files.files];
+  if (files.length>5) return err.textContent="Max 5 files.";
+  if (files.some(f=>f.size>50*1024*1024)) return err.textContent="Each file must be under 50 MB.";
+  if (!links.length && !files.length && !String(fd.get("notes")||"").trim()) return err.textContent="Add a link, a file, or describe what you want.";
+  btn.disabled=true;
+  try{
+    const paths=[];
+    for (const [i,f] of files.entries()){ btn.textContent=`Uploading ${i+1}/${files.length}…`; paths.push(await upload(f)); }
+    btn.textContent="Sending…";
+    await rpc("print_submit",{p:{title:fd.get("title"),requester:fd.get("requester"),contact:fd.get("contact"),links,files:paths,
+      notes:fd.get("notes"),colors:fd.get("colors"),size_note:fd.get("size_note"),qty:fd.get("qty"),needed_by:fd.get("needed_by")}});
+    localStorage.setItem("pq_name", fd.get("requester")); localStorage.setItem("pq_contact", fd.get("contact")||"");
+    form.reset(); $("#reqDlg").close(); toast("Got it! You're in the queue.");
+    $("#q").value = fd.get("requester"); await load();
+  }catch(e2){ err.textContent=e2.message; }
+  finally{ btn.disabled=false; btn.textContent="Send request"; }
+});
+
+// ---------- admin ----------
+$("#adminBtn").onclick = ()=>{ if(isAdmin) return toast("Already in admin mode"); $("#pinErr").textContent=""; $("#pinDlg").showModal(); };
+$("#pinForm").addEventListener("submit", async e=>{
+  e.preventDefault(); const p = e.target.pin.value.trim();
+  try{ items = await rpc("print_admin_list",{p_pin:p}); pin=p; localStorage.setItem("pq_pin",p); setAdmin(true); $("#pinDlg").close(); e.target.reset(); render(); toast("Admin mode on"); }
+  catch(err){ $("#pinErr").textContent = err.message; }
+});
+$("#logoutBtn").onclick = ()=>{ pin=""; localStorage.removeItem("pq_pin"); setAdmin(false); load(); };
+document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
+$("#q").addEventListener("input", render);
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) load(); });
+setInterval(()=>{ if(!document.hidden && !document.querySelector("dialog[open]")) load(); }, 60000);
+
+// ---------- mock (local preview only) ----------
+let mockDb = null;
+function mockRpc(name, a){
+  if (!mockDb){ const now=Date.now(), d=n=>new Date(now-n*864e5).toISOString();
+    mockDb=[
+      {id:1,title:"Switch Pokémon tic-tac-toe (8 in)",requester:"Lavie",links:["https://makerworld.com/en/models/2415009"],files:[],qty:1,colors:"4 colors",status:"done",priority:null,created_at:d(6),updated_at:d(1),done_at:d(1),public_note:"Done! Board + box on one plate",est_hours:9.5},
+      {id:2,title:"Gengar pieces ×5",requester:"Lavie",links:["https://makerworld.com/en/models/3125612"],files:[],qty:5,colors:"purple, black, pink",status:"ready",priority:1,created_at:d(3),updated_at:d(0.2),public_note:"File ready, prints in ~6h",est_hours:6},
+      {id:3,title:"Mario mushrooms + ? blocks",requester:"Maya",links:["https://makerworld.com/en/models/2928849"],files:[],qty:10,colors:"red, white, yellow",status:"queued",priority:2,created_at:d(2),updated_at:d(2),needed_by:new Date(now+5*864e5).toISOString().slice(0,10)},
+      {id:4,title:"Gym fridge magnets",requester:"Coach Dan",links:["https://www.etsy.com/listing/123"],files:[],qty:6,status:"queued",priority:3,created_at:d(2),updated_at:d(2)},
+      {id:5,title:"Headphone hook for desk",requester:"Sam",links:["https://www.printables.com/model/1"],files:[],qty:1,status:"new",priority:null,created_at:d(0.1),updated_at:d(0.1),notes:"Black please, desk is 2.5 cm thick"},
+      {id:6,title:"Charizard ×5",requester:"Lavie",links:["https://makerworld.com/en/models/2862146"],files:[],qty:5,status:"making_file",priority:0,created_at:d(1),updated_at:d(0.5)},
+      {id:7,title:"Phone stand",requester:"Ari",links:[],files:["uploads/x-stand.stl"],qty:2,status:"printing",priority:0.5,created_at:d(1),updated_at:d(0.1),est_hours:3},
+    ];
+  }
+  if (name==="print_board"||name==="print_admin_list"){ if(name==="print_admin_list" && a.p_pin!=="1234") throw new Error("Wrong PIN"); return structuredClone(mockDb).sort((x,y)=>(x.priority??1e9)-(y.priority??1e9)); }
+  if (name==="print_submit"){ const id=Math.max(...mockDb.map(i=>i.id))+1; mockDb.push({...a.p,id,qty:+a.p.qty||1,status:"new",priority:null,created_at:new Date().toISOString(),updated_at:new Date().toISOString()}); return id; }
+  if (name==="print_admin_update"){ const it=mockDb.find(i=>i.id===a.p_id); Object.assign(it,a.p); if(a.p.status==="queued"&&it.priority==null) it.priority=Math.max(0,...mockDb.map(i=>i.priority||0))+1; if(a.p.status==="done") it.done_at=new Date().toISOString(); return null; }
+  if (name==="print_admin_remove"){ mockDb=mockDb.filter(i=>i.id!==a.p_id); return null; }
+}
+
+load();
+</script>
+</body>
+</html>
